@@ -22,13 +22,88 @@ class RustProcessor extends AudioWorkletProcessor {
     return this.view
   }
 }
+// Sequence tags keep the performer on the audio clock. Never wait in process().
+// Switch to the continuously running Rust lead when a return misses its slot.
+class ProReturn {
+  constructor({ port, blocks, settings }) {
+    this.port = port
+    this.settings = settings
+    this.blocks = blocks
+    this.seq = Math.floor(currentFrame / 128) >>> 0
+    this.queue = new Array(64)
+    this.inFlight = 0
+    this.blend = 0
+    this.misses = 0
+    this.frames = 0
+    this.stable = 0
+    this.active = true
+    port.onmessage = ({ data }) => {
+      if (data === 'offline') return this.close()
+      this.inFlight = Math.max(0, this.inFlight - 1)
+      const first = new Uint32Array(data, 0, 1)[0]
+      for (let k = 0; k < 2; k++) {
+        const id = (first + k) >>> 0
+        if ((this.seq - id) >>> 0 <= this.blocks)
+          this.queue[id % 64] = { id, samples: new Float32Array(data, 4 + 512 * k, 128) }
+      }
+    }
+    port.postMessage(settings)
+  }
+  close() {
+    this.active = false
+    this.port.close()
+  }
+  send(input) {
+    if (!this.active || this.inFlight >= 12) return
+    // Two audio quanta per exchange halve scheduling and socket overhead.
+    const buffer = this.pending ?? new ArrayBuffer(1028)
+    const samples = new Float32Array(buffer, this.pending ? 516 : 4, 128)
+    for (let i = 0; i < 128; i++) samples[i] = 0.5 * (input[i] + input[i + 128])
+    if (!this.pending) {
+      new Uint32Array(buffer, 0, 1)[0] = this.seq
+      this.pending = buffer
+      return
+    }
+    this.pending = undefined
+    this.port.postMessage(buffer, [buffer])
+    this.inFlight++
+  }
+  mix(output, port, amount) {
+    const id = (this.seq - this.blocks) >>> 0
+    const packet = this.queue[id % 64]
+    const next = (id + 1) >>> 0
+    const ready = packet?.id === id && this.queue[next % 64]?.id === next
+    this.stable = ready ? this.stable + 1 : 0
+    const online = this.stable >= 3
+    const target = online ? amount : 0
+    if (packet?.id === id) {
+      for (let i = 0; i < 128; i++) {
+        const wet = this.blend + (target - this.blend) * ((i + 1) / 128)
+        const pro = packet.samples[i]
+        output[i] += wet * (pro - output[i])
+        output[i + 128] += wet * (pro - output[i + 128])
+      }
+      this.queue[id % 64] = undefined
+    } else if (this.frames > this.blocks) this.misses++
+    this.blend = target
+    this.seq = (this.seq + 1) >>> 0
+    if (++this.frames === this.blocks + 4 || this.frames % 150 === 0) {
+      port.postMessage({ online, misses: this.misses })
+    }
+  }
+}
 class VoiceTune extends RustProcessor {
   constructor(options) {
     super(options)
     const release = this.port.onmessage
     this.port.onmessage = (event) => {
-      if (event.data === 'stop') release(event)
-      else if (this.handle) this.configure(event.data)
+      if (event.data === 'stop') {
+        this.pro?.close()
+        release(event)
+      } else if (event.data.port) {
+        this.pro = new ProReturn(event.data)
+        this.returnGrain = (2000 * (event.data.blocks * 128 + event.data.delay)) / sampleRate
+      } else if (this.handle) this.configure(event.data)
     }
     this.count = 0
     this.configure(options.processorOptions.settings)
@@ -36,6 +111,9 @@ class VoiceTune extends RustProcessor {
   configure(settings) {
     this.settings = settings
     const v = settings.vocal
+    if (this.pro && v) {
+      this.pro.port.postMessage({ ...this.pro.settings, speed: v.Speed, humanize: v.Humanize, flex: v.Flex })
+    }
     if (v)
       core.vocal(
         this.handle,
@@ -63,13 +141,44 @@ class VoiceTune extends RustProcessor {
       data.set(input[0])
       data.set(input[1] || input[0], 128)
     }
-    const note = this.wasm.tune(this.handle, sampleRate, p.mask, p.amount, p.speed, p.shift, p.grain)
+    this.pro?.send(data)
+    const note = this.wasm.tune(
+      this.handle,
+      sampleRate,
+      p.mask,
+      p.amount,
+      p.speed,
+      p.shift,
+      this.returnGrain ?? p.grain,
+    )
+    this.pro?.mix(data, this.port, p.amount)
     for (let c = 0; c < out.length; c++) out[c].set(data.subarray(c * 128, (c + 1) * 128))
     if (++this.count % 20 === 0) this.port.postMessage(note)
     return true
   }
 }
 registerProcessor('voice-tune', VoiceTune)
+class MicCleaner extends RustProcessor {
+  constructor(options) {
+    super(options)
+    const { floor, amount, boost } = options.processorOptions
+    core.mic_setup(this.handle, sampleRate, floor, amount, boost)
+  }
+  process([input], [out]) {
+    if (!this.handle) return false
+    const data = this.samples()
+    data.fill(0)
+    if (input.length) {
+      data.set(input[0])
+      data.set(input[1] || input[0], 128)
+    }
+    core.mic_process(this.handle)
+    out[0].set(data.subarray(0, 128))
+    out[1].set(data.subarray(128))
+    return true
+  }
+}
+registerProcessor('mic-cleaner', MicCleaner)
 class Equalizer extends RustProcessor {
   constructor(options) {
     super(options)
