@@ -1,0 +1,11 @@
+{
+  "name":"MOBLAB Studio",
+  "short_name":"MOBLAB",
+  "lang":"vi",
+  "id":"./",
+  "display":"standalone",
+  "start_url":"./",
+  "background_color":"#0e0d1c",
+  "theme_color":"#151326",
+  "icons":[{"src":"./moblab.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]
+}
