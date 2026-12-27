@@ -27,10 +27,15 @@ class RustProcessor extends AudioWorkletProcessor {
 class ProReturn {
   constructor({ port, blocks, settings }) {
     this.port = port
-    this.settings = settings
     this.blocks = blocks
     this.seq = Math.floor(currentFrame / 128) >>> 0
     this.queue = new Array(64)
+    // Reserve ~5 ms inside the selected buffer. Fade out while the last
+    // contiguous samples are still available, never by repeating a stale frame.
+    this.fadeBlocks = Math.min(Math.floor(blocks / 3), Math.ceil(sampleRate * 0.005 / 128))
+    this.resumeBlocks = Math.ceil(sampleRate * 0.014 / 128)
+    // Keep one short scheduling hiccup from starving the following good frames.
+    this.maxPending = Math.max(12, Math.ceil(blocks / 2) + 6)
     this.inFlight = 0
     this.blend = 0
     this.misses = 0
@@ -47,14 +52,20 @@ class ProReturn {
           this.queue[id % 64] = { id, samples: new Float32Array(data, 4 + 512 * k, 128) }
       }
     }
-    port.postMessage(settings)
+    this.configure(settings)
+  }
+  configure(settings) {
+    if (!this.active) return
+    if (this.settings && Object.keys(settings).every(key => this.settings[key] === settings[key])) return
+    this.settings = settings
+    this.port.postMessage(settings)
   }
   close() {
     this.active = false
     this.port.close()
   }
   send(input) {
-    if (!this.active || this.inFlight >= 12) return
+    if (!this.active || this.inFlight >= this.maxPending) return
     // Two audio quanta per exchange halve scheduling and socket overhead.
     const buffer = this.pending ?? new ArrayBuffer(1028)
     const samples = new Float32Array(buffer, this.pending ? 516 : 4, 128)
@@ -71,12 +82,18 @@ class ProReturn {
   mix(output, port, amount) {
     const id = (this.seq - this.blocks) >>> 0
     const packet = this.queue[id % 64]
-    const next = (id + 1) >>> 0
-    const ready = packet?.id === id && this.queue[next % 64]?.id === next
-    this.stable = ready ? this.stable + 1 : 0
-    const online = this.stable >= 3
-    const target = online ? amount : 0
-    if (packet?.id === id) {
+    let available = 0
+    while (available <= this.fadeBlocks) {
+      const next = (id + available) >>> 0
+      if (this.queue[next % 64]?.id !== next) break
+      available++
+    }
+    this.stable = this.active && available > this.fadeBlocks ? this.stable + 1 : 0
+    const online = this.stable >= this.resumeBlocks && amount > 0
+    const step = 1 / this.fadeBlocks
+    const requested = online ? amount : 0
+    const target = Math.max(this.blend - step, Math.min(this.blend + step, requested))
+    if (available) {
       for (let i = 0; i < 128; i++) {
         const wet = this.blend + (target - this.blend) * ((i + 1) / 128)
         const pro = packet.samples[i]
@@ -84,10 +101,10 @@ class ProReturn {
         output[i + 128] += wet * (pro - output[i + 128])
       }
       this.queue[id % 64] = undefined
-    } else if (this.frames > this.blocks) this.misses++
-    this.blend = target
+    } else if (this.active && this.frames >= this.blocks) this.misses++
+    this.blend = available ? target : 0
     this.seq = (this.seq + 1) >>> 0
-    if (++this.frames === this.blocks + 4 || this.frames % 150 === 0) {
+    if (++this.frames === this.blocks + this.resumeBlocks || this.frames % 150 === 0) {
       port.postMessage({ online, misses: this.misses })
     }
   }
@@ -118,8 +135,7 @@ class VoiceTune extends RustProcessor {
       core.pitch_setup(this.handle, sampleRate)
     }
     if (this.pro && v) {
-      this.pro.settings = settings.pro ?? this.pro.settings
-      this.pro.port.postMessage({ ...this.pro.settings, speed: v.Speed, humanize: v.Humanize, flex: v.Flex })
+      this.pro.configure(settings.pro ?? { ...this.pro.settings, speed: v.Speed, humanize: v.Humanize, flex: v.Flex })
     }
     if (v)
       core.vocal(
