@@ -232,6 +232,27 @@ class Equalizer extends RustProcessor {
   }
 }
 registerProcessor('moblab-equalizer', Equalizer)
+
+class Ensemble extends RustProcessor {
+  constructor(options) {
+    super(options)
+    const { mode, v } = options.processorOptions
+    this.params = [mode, sampleRate, v.Rate, v.Depth, v.Spread, v.Feedback ?? 0]
+  }
+  process([input], [out]) {
+    if (!this.handle) return false
+    const samples = this.samples()
+    if (input.length) {
+      samples.set(input[0])
+      samples.set(input[1] || input[0], 128)
+    } else samples.fill(0)
+    this.wasm.modulate(this.handle, ...this.params)
+    out[0].set(samples.subarray(0, 128))
+    out[1].set(samples.subarray(128))
+    return true
+  }
+}
+registerProcessor('moblab-ensemble', Ensemble)
 class ColorDrive extends RustProcessor {
   constructor(options) {
     super(options)

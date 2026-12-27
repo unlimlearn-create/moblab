@@ -1,0 +1,1 @@
+import{g as e}from"./format-CGyhHj9R.js";var t=e[0].css;function n(e){return typeof e==`string`&&e.length<2e6&&/^data:image\/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/]+=*$/.test(e)}function r(r){return n(r)||e.some(e=>e.css===r)?r:t}export{n,r,t};
