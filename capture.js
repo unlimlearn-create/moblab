@@ -8,6 +8,10 @@ class Capture extends AudioWorkletProcessor {
     this.end = Infinity
     this.count = 0
     this.missing = 0
+    this.paused = false
+    this.resumeFrame = 0
+    this.changeFrame = Infinity
+    this.blockSize = processorOptions.blockSize === 2048 ? 2048 : 4096
     this.peak = 0
     this.allocate()
     this.port.onmessage = ({ data }) => {
@@ -18,6 +22,14 @@ class Capture extends AudioWorkletProcessor {
         this.downbeat = data.downbeat
       }
       if (data.type === 'cancel') this.done = true
+      if (data.type === 'pause' && !this.done) {
+        this.changeFrame = Math.max(currentFrame, Math.round(data.frame))
+      }
+      if (data.type === 'resume' && !this.done) {
+        this.changeFrame = Infinity
+        this.resumeFrame = Math.max(currentFrame, Math.round(data.frame))
+        this.paused = false
+      }
       if (data.type === 'stop') {
         this.end = data.frame
         if (currentFrame >= this.end || this.end <= this.start) this.finish()
@@ -26,7 +38,7 @@ class Capture extends AudioWorkletProcessor {
     this.port.postMessage({ type: 'ready' })
   }
   allocate() {
-    this.block = Array.from({ length: this.channels }, () => new Float32Array(4096))
+    this.block = Array.from({ length: this.channels }, () => new Float32Array(this.blockSize))
     this.index = 0
   }
   flush() {
@@ -51,7 +63,9 @@ class Capture extends AudioWorkletProcessor {
     while (this.beats > 0 && currentFrame + frames > this.downbeat - (this.beats - 1) * this.beatFrames) {
       this.port.postMessage({ type: 'count', left: --this.beats })
     }
-    for (let i = Math.max(0, this.start - currentFrame); i < frames && currentFrame + i < this.end; i++) {
+    const begin = Math.max(0, this.start - currentFrame, this.resumeFrame - currentFrame)
+    const until = Math.min(frames, this.end - currentFrame, this.changeFrame - currentFrame)
+    for (let i = begin; !this.paused && i < until; i++) {
       if (!input.length) this.missing++
       const left = input[0]?.[i] ?? 0
       const right = input[1]?.[i] ?? left
@@ -60,7 +74,12 @@ class Capture extends AudioWorkletProcessor {
       if (this.channels === 2) this.block[1][this.index] = right
       this.peak = Math.max(this.peak, Math.abs(first), this.channels === 2 ? Math.abs(right) : 0)
       this.count++
-      if (++this.index === 4096) this.flush()
+      if (++this.index === this.blockSize) this.flush()
+    }
+    if (!this.paused && currentFrame + frames >= this.changeFrame) {
+      this.paused = true
+      this.flush()
+      this.port.postMessage({ type: 'paused', frames: this.count })
     }
     if (currentFrame + frames >= this.end) this.finish()
     return !this.done

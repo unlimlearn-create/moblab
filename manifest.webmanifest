@@ -1,10 +1,11 @@
 {
-  "name":"MOBLAB Studio",
-  "short_name":"MOBLAB",
+  "name":"MOB Studio",
+  "short_name":"MOB Studio",
   "lang":"vi",
   "id":"./",
   "display":"standalone",
   "start_url":"./",
+  "scope":"./",
   "background_color":"#0d0919",
   "theme_color":"#0d0919",
   "icons":[{"src":"./moblab.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]

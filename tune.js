@@ -163,6 +163,11 @@ class MicCleaner extends RustProcessor {
     super(options)
     const { floor, amount, boost } = options.processorOptions
     core.mic_setup(this.handle, sampleRate, floor, amount, boost)
+    const release = this.port.onmessage
+    this.port.onmessage = (e) => {
+      if (e.data === 'stop') return release(e)
+      if (this.handle) core.mic_setup(this.handle, sampleRate, e.data.floor, e.data.amount, e.data.boost)
+    }
   }
   process([input], [out]) {
     if (!this.handle) return false
@@ -317,3 +322,34 @@ class Dynamics extends RustProcessor {
   }
 }
 registerProcessor('moblab-dynamics', Dynamics)
+
+class StudioStrip extends RustProcessor {
+  constructor(options) {
+    super(options)
+    this.meter = 0
+    this.configure(options.processorOptions.params)
+    const release = this.port.onmessage
+    this.port.onmessage = (e) => {
+      if (e.data === 'stop') return release(e)
+      if (this.handle) this.configure(e.data)
+    }
+  }
+  configure(params) {
+    this.samples().set(params)
+    core.strip_setup(this.handle, sampleRate)
+  }
+  process([input], [out]) {
+    if (!this.handle) return false
+    const data = this.samples()
+    if (input.length) {
+      data.set(input[0])
+      data.set(input[1] || input[0], 128)
+    } else data.fill(0)
+    const reduction = core.strip_process(this.handle)
+    out[0].set(data.subarray(0, 128))
+    out[1].set(data.subarray(128))
+    if (++this.meter % 30 === 0) this.port.postMessage(reduction)
+    return true
+  }
+}
+registerProcessor('moblab-strip', StudioStrip)
