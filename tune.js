@@ -111,7 +111,14 @@ class VoiceTune extends RustProcessor {
   configure(settings) {
     this.settings = settings
     const v = settings.vocal
+    if (settings.performance && core.pitch_setup) {
+      const controls = this.samples()
+      controls.fill(0)
+      controls.set(settings.performance)
+      core.pitch_setup(this.handle, sampleRate)
+    }
     if (this.pro && v) {
+      this.pro.settings = settings.pro ?? this.pro.settings
       this.pro.port.postMessage({ ...this.pro.settings, speed: v.Speed, humanize: v.Humanize, flex: v.Flex })
     }
     if (v)
@@ -153,7 +160,12 @@ class VoiceTune extends RustProcessor {
     )
     this.pro?.mix(data, this.port, p.amount)
     for (let c = 0; c < out.length; c++) out[c].set(data.subarray(c * 128, (c + 1) * 128))
-    if (++this.count % 20 === 0) this.port.postMessage(note)
+    if (++this.count % 20 === 0) {
+      if (p.performance && this.wasm.pitch_result) {
+        this.port.postMessage({ midi: note, corrected: this.wasm.pitch_result(this.handle),
+          target: this.wasm.pitch_target(this.handle), confidence: this.wasm.pitch_confidence(this.handle) })
+      } else this.port.postMessage(note)
+    }
     return true
   }
 }
