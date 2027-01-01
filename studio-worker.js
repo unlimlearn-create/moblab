@@ -1,4 +1,4 @@
-const version = "mob-studio-shell:42c38a97d517004bb329";
+const version = "mob-studio-shell:11e3a54ca4c35ff606f1";
 const files = [
   "art/A01.webp",
   "art/A02.webp",
@@ -25,43 +25,54 @@ const files = [
   "art/A23.webp",
   "art/A24.webp",
   "art/mob-covers.webp",
-  "assets/AdminPage-BM8M0ZY2.js",
-  "assets/AppContext-NTCjss1C.js",
-  "assets/BandsPage--HxWioas.js",
+  "assets/172d4eb167a62839-capture.js",
+  "assets/172d4eb167a62839-core.wasm",
+  "assets/172d4eb167a62839-tune.js",
+  "assets/AdminPage-CaxDFLac.js",
+  "assets/AppContext-CN_Z1Fzg.js",
+  "assets/BandsPage-DTZ49tm5.js",
+  "assets/ChallengesPage-BHlV64Ws.js",
   "assets/Midi-g6m_p0bc.js",
-  "assets/ProfilePage-DLsMLstM.js",
-  "assets/SoundsPage-Dd-umOzT.js",
-  "assets/StudioPage-CBVubc-U.css",
-  "assets/StudioPage-Dw7q43k0.js",
-  "assets/artwork-BLeBGNVV.js",
-  "assets/dreamSynth-BHyP_xjY.js",
-  "assets/exportRevision-CdXcFV_h.js",
-  "assets/f8b4707aed9b3031-capture.js",
-  "assets/f8b4707aed9b3031-core.wasm",
-  "assets/f8b4707aed9b3031-tune.js",
-  "assets/format-CGyhHj9R.js",
-  "assets/icons-C9TrsE5m.js",
-  "assets/index-BArY3FYy.css",
-  "assets/index-BTNUkWt0.js",
-  "assets/index-CKIoXkvT.js",
+  "assets/ProfilePage-DMLa5vJM.js",
+  "assets/SoundsPage-DOYSMn4P.js",
+  "assets/StudioPage-BQf6lIrp.css",
+  "assets/StudioPage-DMfpsHu-.js",
+  "assets/__vite-browser-external-E4egSzOF.js",
+  "assets/artwork-CzexiGq8.js",
+  "assets/audioCore-DmV2bt0i.js",
+  "assets/audioStore-B97Ven9e.js",
+  "assets/controls-BXTSULpn.js",
+  "assets/dreamSynth-PMFtWtso.js",
+  "assets/exportRevision-D3GY16NX.js",
+  "assets/icons-DN4IUtK2.js",
+  "assets/index-BA5fuSps.css",
+  "assets/index-CPp-VKRt.js",
+  "assets/index-Cu-te4IV.js",
   "assets/index-DeuXDsrU.css",
-  "assets/mediaIO-UR5u1mKu.js",
-  "assets/mp3.worker-f2dusUnT.js",
+  "assets/mp3.worker-Br3GZ5c9.js",
+  "assets/ort.wasm.bundle.min-t8W2KpvR.js",
   "assets/plus-jakarta-sans-extra-wght-normal-BRlk4pgH.woff2",
   "assets/plus-jakarta-sans-latin-ext-wght-normal-lDTdmkD6.woff2",
   "assets/plus-jakarta-sans-latin-wght-normal-CR8a237g.woff2",
   "assets/plus-jakarta-sans-vietnamese-wght-normal-BHK7hIBp.woff2",
   "assets/preload-helper-DVGy2Y_0.js",
-  "assets/projectFile-BCn8dgON.js",
+  "assets/projectFile-Dp6LiUcg.js",
   "assets/react-DfCrP1MJ.js",
-  "assets/renderVoice-BlvRa6oL.js",
+  "assets/renderVoice-DLp2Lplp.js",
+  "assets/roformer-BC1z4dyS.js",
   "assets/rolldown-runtime-3_BB9ymo.js",
   "assets/src-eWXTSZgk.js",
-  "assets/voice.worker-CuLDggf2.js",
+  "assets/stems.worker-DhmRKKVQ.js",
+  "assets/studioDefaults-D0hJqN3W.js",
+  "assets/voice.worker-B5qigS7b.js",
   "assets/wave-Bc0dhYCa.js",
   "capture.js",
   "core.wasm",
+  "icons/icon-192.png",
+  "icons/icon-512.png",
+  "icons/icon.svg",
   "index.html",
+  "manifest.json",
   "manifest.webmanifest",
   "moblab.png",
   "pro.html",
@@ -91,14 +102,19 @@ self.addEventListener('fetch', event => {
   url.search = '';
   url.hash = '';
   const key = url.href === base ? base+'index.html' : url.href;
-  if (!paths.has(key) && !key.startsWith(base+'art/')) return;
+  // The separator runtime is large. Cache it on first use, outside shell installation.
+  const optional = key.startsWith(base+'art/') ||
+    (key.startsWith(base+'assets/ort-wasm-') && key.endsWith('.wasm'));
+  if (!paths.has(key) && !optional) return;
   event.respondWith((async () => {
     const cache = await caches.open(version);
     const local = await cache.match(key);
-    if (local && request.mode !== 'navigate') return local;
+    const networkFirst = request.mode === 'navigate' || key.endsWith('.html') ||
+      key.startsWith(base+'moblab/') || ['core.wasm','tune.js','capture.js'].includes(key.slice(base.length));
+    if (local && !networkFirst) return local;
     try {
-      const response = await fetch(request);
-      if (response.ok && response.type === 'basic' && !local && key.startsWith(base+'art/')) {
+      const response = await fetch(request, networkFirst ? {cache:'no-cache'} : {});
+      if (response.ok && response.type === 'basic' && !local && optional) {
         await cache.put(key,response.clone()).catch(()=>{});
       }
       return !response.ok && local ? local : response;

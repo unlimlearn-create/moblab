@@ -4,7 +4,10 @@ let core
 class RustProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super()
-    core ??= new WebAssembly.Instance(options.processorOptions.module).exports
+    if (!core) {
+      const { module, bytes } = options.processorOptions
+      core = new WebAssembly.Instance(module || new WebAssembly.Module(bytes)).exports
+    }
     this.wasm = core
     this.handle = core.init()
     this.offset = core.buffer(this.handle)
@@ -207,7 +210,7 @@ class MicCleaner extends RustProcessor {
     }
     core.mic_process(this.handle)
     out[0].set(data.subarray(0, 128))
-    out[1].set(data.subarray(128))
+    if (out[1]) out[1].set(data.subarray(128))
     return true
   }
 }
@@ -227,7 +230,7 @@ class Equalizer extends RustProcessor {
     } else data.fill(0)
     core.equalize(this.handle)
     out[0].set(data.subarray(0, 128))
-    out[1].set(data.subarray(128))
+    if (out[1]) out[1].set(data.subarray(128))
     return true
   }
 }
@@ -248,7 +251,7 @@ class Ensemble extends RustProcessor {
     } else samples.fill(0)
     this.wasm.modulate(this.handle, ...this.params)
     out[0].set(samples.subarray(0, 128))
-    out[1].set(samples.subarray(128))
+    if (out[1]) out[1].set(samples.subarray(128))
     return true
   }
 }
@@ -396,7 +399,7 @@ class StudioStrip extends RustProcessor {
     } else data.fill(0)
     const reduction = core.strip_process(this.handle)
     out[0].set(data.subarray(0, 128))
-    out[1].set(data.subarray(128))
+    if (out[1]) out[1].set(data.subarray(128))
     if (++this.meter % 30 === 0) this.port.postMessage(reduction)
     return true
   }
