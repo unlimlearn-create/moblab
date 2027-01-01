@@ -1,4 +1,4 @@
-const version = "mob-studio-shell:11e3a54ca4c35ff606f1";
+const version = "mob-studio-shell:83b54c40f4b8f70af953";
 const files = [
   "art/A01.webp",
   "art/A02.webp",
@@ -46,7 +46,7 @@ const files = [
   "assets/exportRevision-D3GY16NX.js",
   "assets/icons-DN4IUtK2.js",
   "assets/index-BA5fuSps.css",
-  "assets/index-CPp-VKRt.js",
+  "assets/index-CV3gepu7.js",
   "assets/index-Cu-te4IV.js",
   "assets/index-DeuXDsrU.css",
   "assets/mp3.worker-Br3GZ5c9.js",
